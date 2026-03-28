@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Scam Detector — Threat Analysis System</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+
+  :root {
+    --red-900: #1a0000;
+    --red-800: #2d0000;
+    --red-700: #4a0000;
+    --red-600: #7f1d1d;
+    --red-500: #991b1b;
+    --red-400: #b91c1c;
+    --red-300: #dc2626;
+    --red-200: #ef4444;
+    --red-100: #f87171;
+    --red-50:  #fca5a5;
+    --bg:      #050505;
+    --bg2:     #0a0000;
+    --green:   #16a34a;
+    --green-light: #4ade80;
+    --amber:   #d97706;
+    --amber-light: #fbbf24;
+  }
+
+  @keyframes pulse-ring {
+    0%   { box-shadow: 0 0 0 0 rgba(220,38,38,0.5); }
+    70%  { box-shadow: 0 0 0 14px rgba(220,38,38,0); }
+    100% { box-shadow: 0 0 0 0 rgba(220,38,38,0); }
+  }
+  @keyframes scanline {
+    0%   { top: -4px; }
+    100% { top: 102%; }
+  }
+  @keyframes flicker {
+    0%,95%,100% { opacity:1; }
+    96% { opacity:0.7; }
+    97% { opacity:1; }
+    98% { opacity:0.5; }
+    99% { opacity:1; }
+  }
+  @keyframes shake {
+    0%,100%{ transform:translateX(0) }
+    15%    { transform:translateX(-5px) }
+    30%    { transform:translateX(5px) }
+    45%    { transform:translateX(-4px) }
+    60%    { transform:translateX(4px) }
+    75%    { transform:translateX(-2px) }
+    90%    { transform:translateX(2px) }
+  }
+  @keyframes fadeUp {
+    from { opacity:0; transform:translateY(16px); }
+    to   { opacity:1; transform:translateY(0); }
+  }
+  @keyframes barFill {
+    from { width:0%; }
+    to   { width: var(--bar-w); }
+  }
+  @keyframes blink {
+    0%,100% { opacity:1; }
+    50%     { opacity:0; }
+  }
+  @keyframes rotate-border {
+    from { transform: rotate(0deg); }
+    to   { transform: rotate(360deg); }
+  }
+  @keyframes danger-pulse {
+    0%,100% { opacity:0.4; transform:scale(1); }
+    50%     { opacity:0.8; transform:scale(1.03); }
+  }
+
+  body {
+    font-family: 'Rajdhani', sans-serif;
+    background: var(--bg);
+    color: #e8c4c4;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    position: relative;
+    overflow-x: hidden;
+  }
+
+  /* Background grid */
+  body::before {
+    content:'';
+    position:fixed;
+    inset:0;
+    background-image:
+      linear-gradient(rgba(120,0,0,0.07) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(120,0,0,0.07) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events:none;
+    z-index:0;
+  }
+  /* Radial vignette */
+  body::after {
+    content:'';
+    position:fixed;
+    inset:0;
+    background: radial-gradient(ellipse at center, transparent 40%, rgba(0,0,0,0.85) 100%);
+    pointer-events:none;
+    z-index:0;
+  }
+
+  .container {
+    width:100%;
+    max-width:560px;
+    position:relative;
+    z-index:1;
+  }
+
+  /* Corner decorations */
+  .corner {
+    position:absolute;
+    width:20px; height:20px;
+    border-color: var(--red-300);
+    border-style: solid;
+  }
+  .corner-tl { top:-1px; left:-1px; border-width:2px 0 0 2px; }
+  .corner-tr { top:-1px; right:-1px; border-width:2px 2px 0 0; }
+  .corner-bl { bottom:-1px; left:-1px; border-width:0 0 2px 2px; }
+  .corner-br { bottom:-1px; right:-1px; border-width:0 2px 2px 0; }
+
+  .card {
+    background: var(--bg2);
+    border: 1px solid var(--red-700);
+    border-radius: 4px;
+    padding: 32px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  /* Scanline sweep */
+  .scanline {
+    position: absolute;
+    left:0; right:0;
+    height: 3px;
+    background: linear-gradient(90deg, transparent, rgba(220,38,38,0.6), transparent);
+    animation: scanline 4s linear infinite;
+    pointer-events:none;
+    z-index:10;
+  }
+
+  /* Ambient glow top */
+  .card::before {
+    content:'';
+    position:absolute;
+    top:-60px; left:50%;
+    transform:translateX(-50%);
+    width:300px; height:120px;
+    background: radial-gradient(ellipse, rgba(180,0,0,0.2) 0%, transparent 70%);
+    pointer-events:none;
+    animation: danger-pulse 3s ease-in-out infinite;
+  }
+
+  .header {
+    display:flex;
+    align-items:center;
+    gap:16px;
+    margin-bottom:6px;
+    animation: flicker 8s ease-in-out infinite;
+  }
+
+  .icon-wrap {
+    position:relative;
+    width:52px; height:52px;
+    flex-shrink:0;
+  }
+  .icon-bg {
+    width:52px; height:52px;
+    background: var(--red-900);
+    border: 1px solid var(--red-500);
+    border-radius:50%;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    font-size:24px;
+    animation: pulse-ring 2.5s ease-in-out infinite;
+    position:relative;
+    z-index:1;
+  }
+
+  .title-block {}
+  .title {
+    font-family: 'Share Tech Mono', monospace;
+    font-size:22px;
+    color: var(--red-200);
+    letter-spacing:2px;
+    text-shadow: 0 0 20px rgba(220,38,38,0.4);
+  }
+  .subtitle {
+    font-size:11px;
+    color: var(--red-600);
+    letter-spacing:2.5px;
+    text-transform:uppercase;
+    margin-top:2px;
+    font-family:'Share Tech Mono', monospace;
+  }
+  .subtitle .blink {
+    display:inline-block;
+    width:6px; height:6px;
+    background:var(--red-300);
+    border-radius:50%;
+    margin-right:6px;
+    animation: blink 1.2s step-end infinite;
+    vertical-align:middle;
+  }
+
+  .divider {
+    height:1px;
+    margin:20px 0;
+    background: linear-gradient(90deg, transparent, var(--red-700) 20%, var(--red-500) 50%, var(--red-700) 80%, transparent);
+    position:relative;
+  }
+  .divider::after {
+    content:'';
+    position:absolute;
+    top:-1px;
+    left:50%;
+    transform:translateX(-50%);
+    width:60px; height:3px;
+    background:var(--red-300);
+    border-radius:2px;
+    box-shadow:0 0 8px var(--red-300);
+  }
+
+  .field-label {
+    font-family:'Share Tech Mono',monospace;
+    font-size:10px;
+    color:var(--red-600);
+    letter-spacing:2px;
+    text-transform:uppercase;
+    margin-bottom:8px;
+    display:flex;
+    align-items:center;
+    gap:8px;
+  }
+  .field-label::before {
+    content:'';
+    display:inline-block;
+    width:8px; height:1px;
+    background:var(--red-600);
+  }
+
+  textarea {
+    width:100%;
+    height:120px;
+    background:#06000a;
+    border:1px solid var(--red-700);
+    border-radius:3px;
+    padding:14px 16px;
+    font-size:14px;
+    font-family:'Rajdhani',sans-serif;
+    color:#e8c4c4;
+    resize:none;
+    outline:none;
+    transition: border-color 0.2s, box-shadow 0.2s;
+    line-height:1.6;
+  }
+  textarea::placeholder { color:var(--red-700); }
+  textarea:focus {
+    border-color:var(--red-400);
+    box-shadow:0 0 0 3px rgba(185,28,28,0.15), inset 0 0 20px rgba(100,0,0,0.1);
+  }
+  textarea.error { border-color:var(--red-200); animation: shake 0.4s ease; }
+
+  .btn {
+    width:100%;
+    margin-top:14px;
+    padding:14px;
+    background: linear-gradient(135deg, var(--red-700), var(--red-500));
+    border:1px solid var(--red-400);
+    border-radius:3px;
+    color:#ffd5d5;
+    font-family:'Share Tech Mono',monospace;
+    font-size:14px;
+    letter-spacing:3px;
+    text-transform:uppercase;
+    cursor:pointer;
+    transition: all 0.2s;
+    position:relative;
+    overflow:hidden;
+  }
+  .btn::before {
+    content:'';
+    position:absolute;
+    top:0; left:-100%;
+    width:100%; height:100%;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.06), transparent);
+    transition: left 0.4s;
+  }
+  .btn:hover::before { left:100%; }
+  .btn:hover {
+    background: linear-gradient(135deg, var(--red-600), var(--red-400));
+    box-shadow: 0 0 24px rgba(220,38,38,0.3);
+    transform:translateY(-1px);
+  }
+  .btn:active { transform:translateY(0) scale(0.99); }
+  .btn.loading {
+    background: var(--red-900);
+    color:var(--red-600);
+    cursor:wait;
+    letter-spacing:2px;
+  }
+
+  /* Result area */
+  #result { margin-top:20px; }
+
+  .idle-msg {
+    text-align:center;
+    padding:20px;
+    font-family:'Share Tech Mono',monospace;
+    font-size:12px;
+    color:var(--red-700);
+    letter-spacing:1.5px;
+    border:1px dashed var(--red-800);
+    border-radius:3px;
+  }
+
+  .result-wrap { animation: fadeUp 0.5s ease; }
+
+  .verdict-box {
+    display:flex;
+    align-items:center;
+    gap:14px;
+    padding:16px 18px;
+    border-radius:3px;
+    margin-bottom:16px;
+    border:1px solid;
+    position:relative;
+    overflow:hidden;
+  }
+  .verdict-box.danger {
+    background:rgba(30,0,0,0.8);
+    border-color:var(--red-500);
+    animation: shake 0.5s ease;
+  }
+  .verdict-box.danger::before {
+    content:'';
+    position:absolute;
+    inset:0;
+    background: linear-gradient(135deg, rgba(180,0,0,0.1) 0%, transparent 60%);
+    pointer-events:none;
+  }
+  .verdict-box.safe {
+    background:rgba(0,20,8,0.8);
+    border-color:#166534;
+  }
+
+  .verdict-icon { font-size:28px; flex-shrink:0; }
+
+  .verdict-title {
+    font-family:'Share Tech Mono',monospace;
+    font-size:16px;
+    letter-spacing:2px;
+  }
+  .verdict-box.danger .verdict-title { color:var(--red-100); text-shadow:0 0 12px rgba(220,38,38,0.5); }
+  .verdict-box.safe .verdict-title { color:var(--green-light); }
+
+  .verdict-sub {
+    font-size:12px;
+    margin-top:3px;
+    letter-spacing:0.5px;
+  }
+  .verdict-box.danger .verdict-sub { color:var(--red-600); }
+  .verdict-box.safe .verdict-sub { color:#166534; }
+
+  /* Meter */
+  .meter-row {
+    display:flex;
+    align-items:center;
+    gap:12px;
+    margin-bottom:16px;
+  }
+  .meter-label {
+    font-family:'Share Tech Mono',monospace;
+    font-size:10px;
+    color:var(--red-600);
+    letter-spacing:1.5px;
+    min-width:80px;
+    text-transform:uppercase;
+  }
+  .meter-track {
+    flex:1;
+    height:10px;
+    background:#100000;
+    border-radius:2px;
+    overflow:hidden;
+    border:1px solid var(--red-800);
+    position:relative;
+  }
+  .meter-fill {
+    height:100%;
+    border-radius:2px;
+    animation: barFill 1s cubic-bezier(.16,1,.3,1) forwards;
+    width: var(--bar-w);
+  }
+  .meter-fill.high { background: linear-gradient(90deg, #7f1d1d, #dc2626, #ff6b6b); }
+  .meter-fill.mid  { background: linear-gradient(90deg, #78350f, #d97706, #fbbf24); }
+  .meter-fill.low  { background: linear-gradient(90deg, #14532d, #16a34a, #4ade80); }
+
+  .meter-pct {
+    font-family:'Share Tech Mono',monospace;
+    font-size:14px;
+    font-weight:600;
+    min-width:40px;
+    text-align:right;
+  }
+  .high-text { color:var(--red-200); }
+  .mid-text  { color:var(--amber-light); }
+  .low-text  { color:var(--green-light); }
+
+  /* Tags */
+  .tags-row {
+    display:flex;
+    flex-wrap:wrap;
+    gap:6px;
+    margin-bottom:16px;
+  }
+  .tag {
+    font-family:'Share Tech Mono',monospace;
+    font-size:10px;
+    letter-spacing:1px;
+    padding:4px 10px;
+    border-radius:2px;
+    border:1px solid;
+    text-transform:uppercase;
+  }
+  .tag.danger { background:#1a0000; border-color:var(--red-600); color:var(--red-100); }
+  .tag.safe   { background:#001a06; border-color:#166534; color:var(--green-light); }
+  .tag.mid    { background:#1a0a00; border-color:#854d0e; color:var(--amber-light); }
+
+  /* Sections */
+  .section { margin-top:16px; }
+  .section-head {
+    font-family:'Share Tech Mono',monospace;
+    font-size:10px;
+    text-transform:uppercase;
+    letter-spacing:2px;
+    color:var(--red-600);
+    display:flex;
+    align-items:center;
+    gap:8px;
+    margin-bottom:10px;
+  }
+  .section-head::after { content:''; flex:1; height:1px; background:var(--red-800); }
+
+  .item {
+    display:flex;
+    align-items:flex-start;
+    gap:10px;
+    padding:10px 12px;
+    border-radius:3px;
+    margin-bottom:6px;
+    font-size:14px;
+    line-height:1.5;
+  }
+  .item.flag { background:#0f0000; border:1px solid var(--red-800); color:#fca5a5; }
+  .item.tip  { background:#00100a; border:1px solid #14532d; color:#86efac; }
+  .item-dot {
+    width:5px; height:5px;
+    border-radius:50%;
+    margin-top:6px;
+    flex-shrink:0;
+  }
+  .item.flag .item-dot { background:var(--red-300); box-shadow:0 0 4px var(--red-300); }
+  .item.tip  .item-dot { background:var(--green); box-shadow:0 0 4px var(--green); }
+
+  @media(max-width:600px){
+    .card { padding:22px 18px; }
+    .title { font-size:18px; }
+    textarea { height:100px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <div class="card">
+    <div class="corner corner-tl"></div>
+    <div class="corner corner-tr"></div>
+    <div class="corner corner-bl"></div>
+    <div class="corner corner-br"></div>
+    <div class="scanline"></div>
+
+    <div class="header">
+      <div class="icon-wrap">
+        <div class="icon-bg">⚠</div>
+      </div>
+      <div class="title-block">
+        <div class="title">SCAM DETECTOR</div>
+        <div class="subtitle"><span class="blink"></span>Threat Analysis System v2.0</div>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="field-label">Input — message / email / url</div>
+    <textarea id="msg" placeholder="Paste suspicious message, email body, or URL here..."></textarea>
+
+    <button class="btn" id="btn" onclick="runScan()">▶ Initiate Threat Scan</button>
+
+    <div id="result">
+      <div class="idle-msg">[ AWAITING INPUT — SYSTEM READY ]</div>
+    </div>
+  </div>
+</div>
+
+<script>
+  async function runScan() {
+  const msg = document.getElementById('msg').value.trim();
+  const resultDiv = document.getElementById('result');
+  const btn = document.getElementById('btn');
+  const ta = document.getElementById('msg');
+
+  if (!msg) {
+    ta.classList.add('error');
+    setTimeout(() => ta.classList.remove('error'), 600);
+    return;
+  }
+
+  btn.textContent = '[ SCANNING... ]';
+  btn.className = 'btn loading';
+  resultDiv.innerHTML = '<div class="idle-msg">[ ANALYZING THREAT PATTERNS... ]</div>';
+
+  try {
+    const res = await fetch('http://localhost:8080/api/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: msg
+    });
+
+    if (!res.ok) {
+      throw new Error('Server returned ' + res.status);
+    }
+
+    const data = await res.json();
+
+    const mapped = {
+      probability: data.score,
+      verdict: data.verdict,
+      redFlags: data.reasons || [],
+      suggestions: data.verdict === "Scam"
+        ? ["Do not click any links in this message", "Do not share personal information", "Block and report the sender"]
+        : data.verdict === "Suspicious"
+        ? ["Proceed with caution", "Verify the sender independently", "Do not click unknown links"]
+        : ["Message looks safe", "Still verify sender if unsure"],
+      tags: data.verdict === "Scam"
+        ? ["SCAM", "HIGH RISK", "SUSPICIOUS"]
+        : data.verdict === "Suspicious"
+        ? ["SUSPICIOUS", "MEDIUM RISK"]
+        : ["SAFE", "LOW RISK"]
+    };
+
+    renderResult(mapped);
+
+  } catch (e) {
+    console.error(e);
+    resultDiv.innerHTML = '<div class="idle-msg" style="color:#dc2626;">[ ERROR — BACKEND NOT RUNNING ]<br><br><span style="font-size:10px;color:#7f1d1d;">Make sure you ran: mvnw.cmd spring-boot:run</span></div>';
+  }
+
+  btn.textContent = '▶ Initiate Threat Scan';
+  btn.className = 'btn';
+}
+
+function renderResult(d) {
+  const pct = Math.round(d.probability);
+  const isScam = pct > 60;
+  const mc = pct > 70 ? 'high' : pct > 40 ? 'mid' : 'low';
+  const mt = mc + '-text';
+
+  const flags = (d.redFlags || []).map(f =>
+    `<div class="item flag"><div class="item-dot"></div><span>${f}</span></div>`
+  ).join('');
+
+  const tips = (d.suggestions || []).map(s =>
+    `<div class="item tip"><div class="item-dot"></div><span>${s}</span></div>`
+  ).join('');
+
+  const tags = (d.tags || []).map(t => {
+    const cls = isScam ? 'danger' : pct > 40 ? 'mid' : 'safe';
+    return `<span class="tag ${cls}">${t}</span>`;
+  }).join('');
+
+  document.getElementById('result').innerHTML = `
+    <div class="result-wrap">
+      <div class="verdict-box ${isScam ? 'danger' : 'safe'}">
+        <div class="verdict-icon">${isScam ? '⛔' : pct > 40 ? '⚠️' : '✅'}</div>
+        <div>
+          <div class="verdict-title">${isScam ? '⚠ THREAT DETECTED' : pct > 40 ? '⚠ SUSPICIOUS' : '✔ MESSAGE CLEAR'}</div>
+          <div class="verdict-sub">${isScam ? 'Scam indicators found — do not engage' : pct > 40 ? 'Proceed with caution' : 'No significant threats identified'}</div>
+        </div>
+      </div>
+      <div class="meter-row">
+        <div class="meter-label">Threat Level</div>
+        <div class="meter-track">
+          <div class="meter-fill ${mc}" style="--bar-w:${pct}%"></div>
+        </div>
+        <div class="meter-pct ${mt}">${pct}%</div>
+      </div>
+      ${tags ? `<div class="tags-row">${tags}</div>` : ''}
+      ${flags ? `<div class="section"><div class="section-head">Red Flags</div>${flags}</div>` : ''}
+      <div class="section">
+        <div class="section-head">Recommendations</div>
+        ${tips}
+      </div>
+    </div>
+  `;
+}
+</script>
+</body>
+</html>
